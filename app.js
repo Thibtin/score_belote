@@ -359,7 +359,7 @@ function updateOptionButtonsUI() {
 function onScoreInput(changed) {
     const t1Input = document.getElementById('t1ScoreInput');
     const t2Input = document.getElementById('t2ScoreInput');
-    const baseTotal = 162;
+    const baseTotal = 152;
 
     formOptions.capot = 'none';
     formOptions.chute = 'none';
