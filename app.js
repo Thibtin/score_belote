@@ -1198,6 +1198,30 @@ function splitComponentsCv(crop) {
     }
     blocks.sort((a, b) => a.y1 - b.y1);
 
+    const first = blocks[0];
+    if (first && first.y2 - first.y1 > h * 0.62) {   // rang et enseigne soudés
+    const H = first.y2 - first.y1;
+    const inkInRow = y => {
+        let n = 0;
+        for (let x = first.x1; x < first.x2; x++) if (inv.data[y * w + x]) n++;
+        return n;
+    };
+    let cut = first.y1 + Math.round(H * 0.55);
+    for (let y = cut + 1; y <= first.y1 + Math.round(H * 0.8); y++)
+        if (inkInRow(y) < inkInRow(cut)) cut = y;
+
+    // largeur réelle de l'enseigne sous la coupe
+    let x1 = first.x2, x2 = first.x1;
+    for (let y = cut; y < first.y2; y++)
+        for (let x = first.x1; x < first.x2; x++)
+        if (inv.data[y * w + x]) { x1 = Math.min(x1, x); x2 = Math.max(x2, x + 1); }
+
+    blocks.splice(0, blocks.length,
+        { ...first, y2: cut },
+        { x1, x2, y1: cut, y2: first.y2 });
+    }
+
+
     const pad = 2;
     const makeRect = blk => {
         const x1 = Math.max(0, blk.x1 - pad), y1 = Math.max(0, blk.y1 - pad);
