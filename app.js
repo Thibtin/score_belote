@@ -735,28 +735,50 @@ function downloadCapturedPhoto() {
 
 async function runYoloDetection() {
     const video = document.getElementById('cameraFeed');
-    if (!video || !video.videoWidth) {
+    if (!video || !video.videoWidth || !videoStream) {
         alert("La caméra n'est pas encore prête.");
         return;
     }
+    const scanBtn = document.getElementById('scanTriggerBtn');
+    scanBtn.disabled = true;               // évite un double appui
+    scanBtn.innerText = "Ne bouge pas...";
 
-    const photoCanvas = document.createElement('canvas');
-    photoCanvas.width = video.videoWidth;
-    photoCanvas.height = video.videoHeight;
-    const photoCtx = photoCanvas.getContext('2d');
-    photoCtx.drawImage(video, 0, 0, photoCanvas.width, photoCanvas.height);
+    const photoCanvas = await capturePhoto(video, videoStream.getVideoTracks()[0]);
 
     if (videoStream) {
         videoStream.getTracks().forEach(track => track.stop());
         videoStream = null;
     }
-
     currentPhotoCanvas = photoCanvas;
     video.classList.add('hidden');
     const downloadBtn = document.getElementById('downloadPicBtn');
     if (downloadBtn) downloadBtn.classList.remove('hidden');
 
     await processCanvasImage(photoCanvas);
+}
+
+// Vraie photo si le navigateur le permet, sinon image de la vidéo
+async function capturePhoto(video, track) {
+    let image = video, w = video.videoWidth, h = video.videoHeight;
+    if ('ImageCapture' in window) {
+        try {
+            const capture = new ImageCapture(track);
+            const caps = await capture.getPhotoCapabilities();
+            const settings = {};
+            if (caps.imageWidth) settings.imageWidth = caps.imageWidth.max;
+            if (caps.imageHeight) settings.imageHeight = caps.imageHeight.max;
+            const bmp = await createImageBitmap(await capture.takePhoto(settings));
+            image = bmp; w = bmp.width; h = bmp.height;
+        } catch (e) {
+            console.warn('Photo HD impossible, image vidéo conservée', e);
+        }
+    }
+    const scale = Math.min(1, 3000 / Math.max(w, h));   // limite la mémoire
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
 }
 
 async function processCanvasImage(photoCanvas) {
