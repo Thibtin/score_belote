@@ -600,7 +600,7 @@ async function startCamera(video) {
     // choisit la caméra arrière au plus petit numéro (objectif principal en général)
     const num = d => Number(d.label.match(/(\d+),/)?.[1] ?? 99);
     const main = (await navigator.mediaDevices.enumerateDevices())
-        .filter(d => d.kind === 'videoinput' && /back|arrière/i.test(d.label))
+        .filter(d => d.kind === 'videoinput' && /back|arrière/i.test(d.label) && num(d) < 99)
         .sort((a, b) => num(a) - num(b))[0];
     if (main && main.deviceId !== videoStream.getVideoTracks()[0].getSettings().deviceId) {
         videoStream.getTracks().forEach(t => t.stop());
@@ -747,12 +747,6 @@ async function runYoloDetection() {
 
     const track = videoStream.getVideoTracks()[0];
     const photoCanvas = await capturePhoto(video, track);
-
-    // TEMPORAIRE : diagnostic caméra, à supprimer après le test
-    alert(`${track.label}
-vidéo ${video.videoWidth}x${video.videoHeight}
-photo ${photoCanvas.width}x${photoCanvas.height}
-ImageCapture : ${'ImageCapture' in window}`);
 
     if (videoStream) {
         videoStream.getTracks().forEach(t => t.stop());
