@@ -792,7 +792,7 @@ async function processCanvasImage(photoCanvas) {
                 const { rankCanvas, suitCanvas } = splitComponentsCv(warped);
                 warped.delete();
 
-                // const rankPred = await predictMicroCNN(sessionRanks, rankCanvas, true);
+                const rankPred = await predictMicroCNN(sessionRanks, rankCanvas, true);
                 //const suitPred = await predictMicroCNN(sessionSuits, suitCanvas, false);
 
                 const allowed = isRedCrop(suitCanvas) ? [0, 1] : [2, 3];
