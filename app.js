@@ -164,6 +164,13 @@ function renderRoundsList() {
         `;
         listEl.appendChild(row);
     });
+    // Scroll automatique tout en bas sur le dernier score enregistré
+    const scrollContainer = document.getElementById('roundsScrollContainer');
+    if (scrollContainer) {
+        requestAnimationFrame(() => {
+            scrollContainer.scrollTop = scrollContainer.scrollHeight;
+        });
+    }
 }
 
 // ==========================================
@@ -575,6 +582,52 @@ function closeScannerModal() {
     if (videoStream) {
         videoStream.getTracks().forEach(track => track.stop());
         videoStream = null;
+    }
+}
+
+async function retakePhoto() {
+    const video = document.getElementById('cameraFeed');
+    const overlay = document.getElementById('detectionsOverlay');
+    const downloadBtn = document.getElementById('downloadPicBtn');
+    const applyContainer = document.getElementById('applyScanContainer');
+    const scanBtn = document.getElementById('scanTriggerBtn');
+    const fileInput = document.getElementById('fileInput');
+
+    // Réinitialise l'état visuel et les données du scan précédent
+    lastScan = { canvas: null, cards: [] };
+    currentPhotoCanvas = null;
+    if (fileInput) fileInput.value = '';
+
+    if (overlay) {
+        overlay.innerHTML = '';
+        overlay.classList.add('hidden');
+    }
+    if (downloadBtn) downloadBtn.classList.add('hidden');
+    if (applyContainer) applyContainer.classList.add('hidden');
+    if (scanBtn) scanBtn.classList.remove('hidden');
+
+    document.getElementById('detectedCount').innerText = '0';
+    document.getElementById('detectedPoints').innerText = '0';
+
+    if (video) video.classList.remove('hidden');
+
+    // Relance le flux caméra
+    try {
+        if (videoStream) {
+            videoStream.getTracks().forEach(track => track.stop());
+            videoStream = null;
+        }
+        videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { exact: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        });
+        video.srcObject = videoStream;
+    } catch (err) {
+        try {
+            videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = videoStream;
+        } catch (e) {
+            alert("Impossible d'accéder à la caméra.");
+        }
     }
 }
 
