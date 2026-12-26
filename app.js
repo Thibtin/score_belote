@@ -588,18 +588,26 @@ async function openScannerModal() {
     lastScan = { canvas: null, cards: [] };
     selectScannerTrump('H');
 
+    try { await startCamera(video); }
+    catch (e) { alert("Impossible d'accéder à la caméra."); }
+}
+
+async function startCamera(video) {
+    const size = { width: { ideal: 4032 }, height: { ideal: 3024 } };  // format 4:3, haute résolution
     try {
         videoStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { exact: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            video: { facingMode: { exact: "environment" }, ...size }
         });
-        video.srcObject = videoStream;
-    } catch (err) {
-        try {
-            videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
-            video.srcObject = videoStream;
-        } catch (e) {
-            alert("Impossible d'accéder à la caméra.");
-        }
+    } catch (e) {
+        videoStream = await navigator.mediaDevices.getUserMedia({ video: size });
+    }
+    video.srcObject = videoStream;
+
+    const track = videoStream.getVideoTracks()[0];
+    const zoom = track.getCapabilities?.().zoom;
+    if (zoom) {   // revient à x1 si le téléphone le permet
+        const z = Math.min(Math.max(1, zoom.min), zoom.max);
+        await track.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
     }
 }
 
@@ -638,23 +646,12 @@ async function retakePhoto() {
     if (video) video.classList.remove('hidden');
 
     // Relance le flux caméra
-    try {
-        if (videoStream) {
-            videoStream.getTracks().forEach(track => track.stop());
-            videoStream = null;
-        }
-        videoStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { exact: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
-        });
-        video.srcObject = videoStream;
-    } catch (err) {
-        try {
-            videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
-            video.srcObject = videoStream;
-        } catch (e) {
-            alert("Impossible d'accéder à la caméra.");
-        }
+    if (videoStream) {
+        videoStream.getTracks().forEach(track => track.stop());
+        videoStream = null;
     }
+    try { await startCamera(video); }
+    catch (e) { alert("Impossible d'accéder à la caméra."); }
 }
 
 function selectScannerTrump(suit) {
@@ -743,10 +740,17 @@ async function runYoloDetection() {
     scanBtn.disabled = true;               // évite un double appui
     scanBtn.innerText = "Ne bouge pas...";
 
-    const photoCanvas = await capturePhoto(video, videoStream.getVideoTracks()[0]);
+    const track = videoStream.getVideoTracks()[0];
+    const photoCanvas = await capturePhoto(video, track);
+
+    // TEMPORAIRE : diagnostic caméra, à supprimer après le test
+    alert(`${track.label}
+vidéo ${video.videoWidth}x${video.videoHeight}
+photo ${photoCanvas.width}x${photoCanvas.height}
+ImageCapture : ${'ImageCapture' in window}`);
 
     if (videoStream) {
-        videoStream.getTracks().forEach(track => track.stop());
+        videoStream.getTracks().forEach(t => t.stop());
         videoStream = null;
     }
     currentPhotoCanvas = photoCanvas;
@@ -773,7 +777,7 @@ async function capturePhoto(video, track) {
             console.warn('Photo HD impossible, image vidéo conservée', e);
         }
     }
-    const scale = Math.min(1, 3000 / Math.max(w, h));   // limite la mémoire
+    const scale = Math.min(1, 4000 / Math.max(w, h));   // limite la mémoire
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(w * scale);
     canvas.height = Math.round(h * scale);
