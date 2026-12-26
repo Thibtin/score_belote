@@ -1312,6 +1312,7 @@ async function predictMicroCNN(session, inputCanvas, isRank = true, allowed = nu
 function applyScanToScore(team = 't1') {
     closeScannerModal();
     openAddModal();
+    selectTrump(TRUMP_SYMBOLS[currentScannerTrump]);
     const pts = parseInt(document.getElementById('detectedPoints').innerText) || 0;
     if (team === 't2') {
         document.getElementById('t2ScoreInput').value = pts;
