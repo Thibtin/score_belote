@@ -805,6 +805,10 @@ async function processCanvasImage(photoCanvas) {
                     suitName,
                     score: box.conf * rankPred.conf * suitPred.conf
                 });
+                const a = document.createElement('a');
+                a.href = suitCanvas.toDataURL();
+                a.download = `${candidates.length}_${rankName}_${suitName}.png`;
+                a.click();
             }
         } finally {
             photoMat.delete();
