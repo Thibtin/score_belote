@@ -593,19 +593,24 @@ async function openScannerModal() {
 }
 
 async function startCamera(video) {
-    const size = { width: { ideal: 4032 }, height: { ideal: 3024 } };  // format 4:3, haute résolution
-    try {
-        videoStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { exact: "environment" }, ...size }
-        });
-    } catch (e) {
-        videoStream = await navigator.mediaDevices.getUserMedia({ video: size });
+    const size = { width: { ideal: 4032 }, height: { ideal: 3024 } };
+    const open = extra => navigator.mediaDevices.getUserMedia({ video: { ...extra, ...size } });
+    videoStream = await open({ facingMode: 'environment' });
+
+    // choisit la caméra arrière au plus petit numéro (objectif principal en général)
+    const num = d => Number(d.label.match(/(\d+),/)?.[1] ?? 99);
+    const main = (await navigator.mediaDevices.enumerateDevices())
+        .filter(d => d.kind === 'videoinput' && /back|arrière/i.test(d.label))
+        .sort((a, b) => num(a) - num(b))[0];
+    if (main && main.deviceId !== videoStream.getVideoTracks()[0].getSettings().deviceId) {
+        videoStream.getTracks().forEach(t => t.stop());
+        videoStream = await open({ deviceId: { exact: main.deviceId } });
     }
     video.srcObject = videoStream;
 
     const track = videoStream.getVideoTracks()[0];
     const zoom = track.getCapabilities?.().zoom;
-    if (zoom) {   // revient à x1 si le téléphone le permet
+    if (zoom) {
         const z = Math.min(Math.max(1, zoom.min), zoom.max);
         await track.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
     }
