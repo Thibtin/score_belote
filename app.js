@@ -792,8 +792,11 @@ async function processCanvasImage(photoCanvas) {
                 const { rankCanvas, suitCanvas } = splitComponentsCv(warped);
                 warped.delete();
 
-                const rankPred = await predictMicroCNN(sessionRanks, rankCanvas, true);
-                const suitPred = await predictMicroCNN(sessionSuits, suitCanvas, false);
+                // const rankPred = await predictMicroCNN(sessionRanks, rankCanvas, true);
+                //const suitPred = await predictMicroCNN(sessionSuits, suitCanvas, false);
+
+                const allowed = isRedCrop(suitCanvas) ? [0, 1] : [2, 3];
+                const suitPred = await predictMicroCNN(sessionSuits, suitCanvas, false, allowed);
 
                 const rankName = RANKS_CLASSES[rankPred.idx];
                 const suitName = SUITS_CLASSES[suitPred.idx];
@@ -805,10 +808,6 @@ async function processCanvasImage(photoCanvas) {
                     suitName,
                     score: box.conf * rankPred.conf * suitPred.conf
                 });
-                const a = document.createElement('a');
-                a.href = suitCanvas.toDataURL();
-                a.download = `${candidates.length}_${rankName}_${suitName}.png`;
-                a.click();
             }
         } finally {
             photoMat.delete();
@@ -1231,7 +1230,9 @@ function splitComponentsCv(crop) {
     return result;
 }
 
-async function predictMicroCNN(session, inputCanvas, isRank = true) {
+//async function predictMicroCNN(session, inputCanvas, isRank = true) {
+async function predictMicroCNN(session, inputCanvas, isRank = true, allowed = null)
+{
     const targetW = 90;
     const targetH = 120;
     
@@ -1275,14 +1276,10 @@ async function predictMicroCNN(session, inputCanvas, isRank = true) {
     const outputs = await session.run({ [session.inputNames[0]]: inputTensor });
     const logits = outputs[Object.keys(outputs)[0]].data;
 
-    let maxIdx = 0;
-    let maxVal = logits[0];
-    for (let i = 1; i < logits.length; i++) {
-        if (logits[i] > maxVal) {
-            maxVal = logits[i];
-            maxIdx = i;
-        }
-    }
+    const ids = allowed || [...logits.keys()];
+    let maxIdx = ids[0], maxVal = logits[maxIdx];
+    for (const i of ids) if (logits[i] > maxVal) { maxVal = logits[i]; maxIdx = i; }
+
     let sumExp = 0;
     for (let i = 0; i < logits.length; i++) sumExp += Math.exp(logits[i] - maxVal);
     return { idx: maxIdx, conf: 1 / sumExp };
@@ -1355,4 +1352,16 @@ function clearGameHistory() {
         localStorage.removeItem('belote_history_v1');
         renderHistoryModal();
     }
+}
+
+function isRedCrop(canvas) {
+  const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  const px = [];
+  for (let i = 0; i < d.length; i += 4)
+    px.push({ r: d[i], g: d[i+1], l: 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2] });
+  px.sort((a, b) => a.l - b.l);
+  const dark = px.slice(0, Math.floor(px.length * 0.3));
+  const med = k => dark.map(p => p[k]).sort((a, b) => a - b)[dark.length >> 1];
+  const r = med('r'), g = med('g');
+  return r - g > 25 && (r - g) / r > 0.35;
 }
