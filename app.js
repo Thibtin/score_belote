@@ -31,8 +31,34 @@ function loadState() {
     }
 }
 
+function saveCurrentGameToHistory() {
+    if (state.rounds.length === 0) return;
+
+    let t1Total = 0;
+    let t2Total = 0;
+    state.rounds.forEach(r => {
+        t1Total += r.t1Score;
+        t2Total += r.t2Score;
+    });
+
+    const history = JSON.parse(localStorage.getItem('belote_history_v1') || '[]');
+    history.unshift({
+        id: Date.now(),
+        date: new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        t1Name: `${state.players[0]} & ${state.players[2]}`,
+        t2Name: `${state.players[1]} & ${state.players[3]}`,
+        t1Score: t1Total,
+        t2Score: t2Total,
+        roundsCount: state.rounds.length,
+        targetScore: state.targetScore
+    });
+
+    localStorage.setItem('belote_history_v1', JSON.stringify(history));
+}
+
 function resetGame() {
-    if (confirm("Commencer une nouvelle partie ? Tous les scores seront réinitialisés.")) {
+    if (confirm("Commencer une nouvelle partie ? La partie actuelle sera enregistrée dans l'historique.")) {
+        saveCurrentGameToHistory();
         state.rounds = [];
         state.dealerIndex = 0;
         state.victoryShown = false;
@@ -1268,5 +1294,61 @@ function applyScanToScore(team = 't1') {
     } else {
         document.getElementById('t1ScoreInput').value = pts;
         onScoreInput('t1');
+    }
+}
+
+// ==========================================
+// 2c. HISTORIQUE DES PARTIES (HORS LIGNE)
+// ==========================================
+function openHistoryModal() {
+    renderHistoryModal();
+    document.getElementById('historyModal').classList.remove('hidden');
+}
+
+function closeHistoryModal() {
+    document.getElementById('historyModal').classList.add('hidden');
+}
+
+function renderHistoryModal() {
+    const container = document.getElementById('historyListContainer');
+    const history = JSON.parse(localStorage.getItem('belote_history_v1') || '[]');
+
+    if (history.length === 0) {
+        container.innerHTML = `<p class="text-center text-gray-400 text-sm py-8">Aucune partie enregistrée pour l'instant.</p>`;
+        return;
+    }
+
+    container.innerHTML = history.map(game => {
+        const t1Won = game.t1Score > game.t2Score;
+        const t2Won = game.t2Score > game.t1Score;
+        return `
+            <div class="bg-gray-50 border border-gray-200 rounded-2xl p-3 flex flex-col gap-1.5">
+                <div class="flex justify-between items-center text-[10px] font-bold text-gray-400 uppercase">
+                    <span>${game.date}</span>
+                    <span>${game.roundsCount} tours • Obj. ${game.targetScore}</span>
+                </div>
+                <div class="grid grid-cols-11 items-center text-sm">
+                    <div class="col-span-5 text-left truncate ${t1Won ? 'font-extrabold text-teal-800' : 'text-gray-600'}">
+                        ${t1Won ? '🏆 ' : ''}${game.t1Name}
+                    </div>
+                    <div class="col-span-1 text-center text-xs text-gray-300">-</div>
+                    <div class="col-span-5 text-right truncate ${t2Won ? 'font-extrabold text-amber-600' : 'text-gray-600'}">
+                        ${game.t2Name}${t2Won ? ' 🏆' : ''}
+                    </div>
+                </div>
+                <div class="grid grid-cols-11 items-center">
+                    <div class="col-span-5 text-left text-xl font-extrabold ${t1Won ? 'text-teal-700' : 'text-gray-500'}">${game.t1Score}</div>
+                    <div class="col-span-1 text-center text-xs text-gray-300">vs</div>
+                    <div class="col-span-5 text-right text-xl font-extrabold ${t2Won ? 'text-amber-600' : 'text-gray-500'}">${game.t2Score}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function clearGameHistory() {
+    if (confirm("Supprimer définitivement tout l'historique des parties ?")) {
+        localStorage.removeItem('belote_history_v1');
+        renderHistoryModal();
     }
 }
