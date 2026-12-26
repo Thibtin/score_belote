@@ -8,7 +8,8 @@ let state = {
     rounds: [],
     selectedTrump: '♥',
     selectedTaker: 0,
-    editingRoundIndex: null
+    editingRoundIndex: null,
+    victoryShown: false
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -34,13 +35,25 @@ function resetGame() {
     if (confirm("Commencer une nouvelle partie ? Tous les scores seront réinitialisés.")) {
         state.rounds = [];
         state.dealerIndex = 0;
+        state.victoryShown = false;
         saveState();
         updateUI();
     }
 }
 
 function toggleTargetScore() {
-    state.targetScore = state.targetScore === 1000 ? 1200 : state.targetScore === 1200 ? 501 : 1000;
+    // Cycle : 501 -> 1000 -> 1001 -> 501
+    if (state.targetScore === 501) state.targetScore = 1000;
+    else if (state.targetScore === 1000) state.targetScore = 1001;
+    else state.targetScore = 501;
+
+    state.victoryShown = false;
+    saveState();
+    updateUI();
+}
+
+function nextDealer() {
+    state.dealerIndex = (state.dealerIndex + 1) % 4;
     saveState();
     updateUI();
 }
@@ -53,6 +66,9 @@ function updateUI() {
     document.getElementById('p2NameDisplay').innerText = state.players[1];
     document.getElementById('p3NameDisplay').innerText = state.players[2];
     document.getElementById('p4NameDisplay').innerText = state.players[3];
+
+    const headerDealerName = document.getElementById('headerDealerName');
+    if (headerDealerName) headerDealerName.innerText = state.players[state.dealerIndex];
 
     [0,1,2,3].forEach(idx => {
         const el = document.getElementById(`p${idx+1}Dealer`);
@@ -81,6 +97,7 @@ function updateUI() {
     document.getElementById('p2Bar').style.width = `${100 - p1Pct}%`;
 
     renderRoundsList();
+    checkVictory(t1Total, t2Total);
 }
 
 function renderRoundsList() {
@@ -102,21 +119,46 @@ function renderRoundsList() {
     state.rounds.forEach((r, idx) => {
         const row = document.createElement('div');
         row.className = "grid grid-cols-12 text-sm py-3 px-2 border-b border-gray-100 items-center hover:bg-gray-50 cursor-pointer transition active:bg-teal-50/50";
+
+        if (r.isPassed) {
+            row.onclick = () => {
+                if (confirm("Supprimer ce tour passé ?")) {
+                    state.rounds.splice(idx, 1);
+                    saveState();
+                    updateUI();
+                }
+            };
+            row.innerHTML = `
+                <div class="col-span-5 text-left text-gray-400 italic text-xs">—</div>
+                <div class="col-span-2 text-center text-xs text-gray-400 font-semibold">${idx + 1}</div>
+                <div class="col-span-5 text-right text-gray-400 italic text-xs">Passé</div>
+            `;
+            listEl.appendChild(row);
+            return;
+        }
+
         row.onclick = () => openEditModal(idx);
 
         const takerName = state.players[r.takerIndex];
         const takerIsT1 = (r.takerIndex === 0 || r.takerIndex === 2);
+
+        const b1 = r.belote === 't1' ? `<span class="text-[9px] bg-purple-100 text-purple-800 px-1 py-0.5 rounded ml-0.5">B</span>` : '';
+        const b2 = r.belote === 't2' ? `<span class="text-[9px] bg-purple-100 text-purple-800 px-1 py-0.5 rounded mr-0.5">B</span>` : '';
 
         row.innerHTML = `
             <div class="col-span-5 text-left font-bold ${r.t1Score > r.t2Score ? 'text-teal-700' : 'text-gray-600'}">
                 ${r.t1Score}
                 ${takerIsT1 ? `<span class="text-[10px] bg-teal-100 text-teal-800 px-1.5 py-0.5 rounded-full ml-1 font-normal">${r.trump}${takerName}</span>` : ''}
                 ${r.isCapot && takerIsT1 ? `<span class="text-[9px] bg-amber-100 text-amber-800 px-1 py-0.5 rounded ml-0.5">Capot</span>` : ''}
+                ${r.isChute && takerIsT1 ? `<span class="text-[9px] bg-red-100 text-red-700 px-1 py-0.5 rounded ml-0.5">Chute</span>` : ''}
+                ${b1}
             </div>
             <div class="col-span-2 text-center text-xs text-gray-400 font-semibold">${idx + 1}</div>
             <div class="col-span-5 text-right font-bold ${r.t2Score > r.t1Score ? 'text-amber-600' : 'text-gray-600'}">
-                ${!takerIsT1 ? `<span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full mr-1 font-normal">${r.trump}${takerName}</span>` : ''}
+                ${b2}
+                ${r.isChute && !takerIsT1 ? `<span class="text-[9px] bg-red-100 text-red-700 px-1 py-0.5 rounded mr-0.5">Chute</span>` : ''}
                 ${r.isCapot && !takerIsT1 ? `<span class="text-[9px] bg-amber-100 text-amber-800 px-1 py-0.5 rounded mr-0.5">Capot</span>` : ''}
+                ${!takerIsT1 ? `<span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full mr-1 font-normal">${r.trump}${takerName}</span>` : ''}
                 ${r.t2Score}
             </div>
         `;
@@ -125,24 +167,84 @@ function renderRoundsList() {
 }
 
 // ==========================================
+// 2b. VICTOIRE & ANIMATION CONFETTIS
+// ==========================================
+function checkVictory(t1Total, t2Total) {
+    if (state.victoryShown) return;
+    if (t1Total >= state.targetScore || t2Total >= state.targetScore) {
+        if (t1Total === t2Total) return;
+        state.victoryShown = true;
+        saveState();
+
+        const winnerIsT1 = t1Total > t2Total;
+        const t1Name = `${state.players[0]} & ${state.players[2]}`;
+        const t2Name = `${state.players[1]} & ${state.players[3]}`;
+        document.getElementById('winnerTeamTitle').innerText = winnerIsT1 ? `Équipe 1 (${t1Name})` : `Équipe 2 (${t2Name})`;
+        document.getElementById('winnerScoreText').innerText = `${t1Total} — ${t2Total}`;
+        document.getElementById('victoryModal').classList.remove('hidden');
+        launchConfetti();
+    }
+}
+
+function closeVictoryModal() {
+    document.getElementById('victoryModal').classList.add('hidden');
+    const container = document.getElementById('confettiContainer');
+    if (container) container.innerHTML = '';
+}
+
+function launchConfetti() {
+    const container = document.getElementById('confettiContainer');
+    if (!container) return;
+    container.innerHTML = '';
+    const colors = ['#2c6b67', '#f59e0b', '#ef4444', '#10b981', '#3b82f6', '#ec4899', '#facc15'];
+    for (let i = 0; i < 65; i++) {
+        const piece = document.createElement('div');
+        piece.className = 'confetti-piece';
+        piece.style.left = `${Math.random() * 100}vw`;
+        piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+        piece.style.animationDuration = `${2 + Math.random() * 2.5}s`;
+        piece.style.animationDelay = `${Math.random() * 0.8}s`;
+        piece.style.transform = `rotate(${Math.random() * 360}deg)`;
+        container.appendChild(piece);
+    }
+}
+
+// ==========================================
 // 3. SAISIE & ÉDITION DE SCORE
 // ==========================================
+let formOptions = {
+    capot: 'none',   // 'none' | 't1' | 't2'
+    chute: 'none',   // 'none' | 't1' | 't2'
+    der: 'none',     // 'none' | 't1' | 't2'
+    belote: 'none'   // 'none' | 't1' | 't2'
+};
+
+function passRound() {
+    state.rounds.push({
+        t1Score: 0,
+        t2Score: 0,
+        isPassed: true
+    });
+    state.dealerIndex = (state.dealerIndex + 1) % 4;
+    saveState();
+    updateUI();
+}
+
 function openAddModal() {
     state.editingRoundIndex = null;
     document.getElementById('modalTitle').innerText = "Nouveau Tour";
     document.getElementById('deleteBtn').classList.add('hidden');
-    
+    document.getElementById('passModalBtn').classList.remove('hidden');
+
+    formOptions = { capot: 'none', chute: 'none', der: 'none', belote: 'none' };
     selectTrump('♥');
     renderTakerSelector(0);
-    
+
     document.getElementById('t1ScoreInput').value = '';
     document.getElementById('t2ScoreInput').value = '';
-    document.getElementById('beloteSelect').value = 'none';
-    document.getElementById('derSelect').value = 't1';
-    document.getElementById('chuteToggle').checked = false;
-    document.getElementById('capotToggle').checked = false;
 
-    updateInputLabels();
+    updateOptionButtonsUI();
+    updateFinalScorePreview();
     document.getElementById('addModal').classList.remove('hidden');
 }
 
@@ -152,19 +254,26 @@ function openEditModal(index) {
 
     document.getElementById('modalTitle').innerText = `Modifier le Tour ${index + 1}`;
     document.getElementById('deleteBtn').classList.remove('hidden');
+    document.getElementById('passModalBtn').classList.add('hidden');
 
     selectTrump(r.trump);
     renderTakerSelector(r.takerIndex);
 
-    document.getElementById('capotToggle').checked = r.isCapot || false;
-    document.getElementById('chuteToggle').checked = r.isChute || false;
-    document.getElementById('beloteSelect').value = r.belote || 'none';
-    document.getElementById('derSelect').value = r.der || 't1';
+    const takerIsT1 = (r.takerIndex === 0 || r.takerIndex === 2);
+    formOptions = {
+        capot: r.isCapot ? (r.capotTeam || (takerIsT1 ? 't1' : 't2')) : 'none',
+        chute: r.isChute ? (r.chuteTeam || (takerIsT1 ? 't1' : 't2')) : 'none',
+        der: r.der || 'none',
+        belote: r.belote || 'none'
+    };
 
-    document.getElementById('t1ScoreInput').value = r.t1Score;
-    document.getElementById('t2ScoreInput').value = r.t2Score;
+    const baseT1 = r.baseT1 !== undefined ? r.baseT1 : r.t1Score;
+    const baseT2 = r.baseT2 !== undefined ? r.baseT2 : r.t2Score;
+    document.getElementById('t1ScoreInput').value = baseT1;
+    document.getElementById('t2ScoreInput').value = baseT2;
 
-    updateInputLabels();
+    updateOptionButtonsUI();
+    updateFinalScorePreview();
     document.getElementById('addModal').classList.remove('hidden');
 }
 
@@ -182,134 +291,163 @@ function renderTakerSelector(selectedIndex) {
         btn.type = 'button';
         btn.onclick = () => renderTakerSelector(idx);
         const isSelected = idx === selectedIndex;
-        btn.className = `py-2 rounded-xl text-xs font-bold transition border ${isSelected ? 'bg-teal-700 text-white border-teal-700' : 'bg-gray-50 text-gray-700 border-gray-200'}`;
+        btn.className = `py-2 rounded-xl text-xs font-bold transition border ${isSelected ? 'bg-teal-700 text-white border-teal-700 shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200'}`;
         btn.innerText = p;
         container.appendChild(btn);
     });
-    updateInputLabels();
 }
 
 function selectTrump(suit) {
     state.selectedTrump = suit;
     document.querySelectorAll('.trump-btn').forEach(btn => {
         if (btn.dataset.trump === suit) {
-            btn.classList.add('bg-teal-100', 'border-teal-500');
+            btn.classList.add('bg-teal-100', 'border-teal-500', 'shadow-sm');
         } else {
-            btn.classList.remove('bg-teal-100', 'border-teal-500');
+            btn.classList.remove('bg-teal-100', 'border-teal-500', 'shadow-sm');
         }
     });
 }
 
-function updateInputLabels() {
-    document.getElementById('t1InputLabel').innerText = `${state.players[0]} & ${state.players[2]}`;
-    document.getElementById('t2InputLabel').innerText = `${state.players[1]} & ${state.players[3]}`;
+function toggleTeamOption(type, team) {
+    const newVal = (formOptions[type] === team) ? 'none' : team;
+    formOptions[type] = newVal;
+
+    if (type === 'capot' && newVal !== 'none') {
+        formOptions.chute = 'none';
+        document.getElementById('t1ScoreInput').value = (newVal === 't1') ? 252 : 0;
+        document.getElementById('t2ScoreInput').value = (newVal === 't2') ? 252 : 0;
+    } else if (type === 'chute' && newVal !== 'none') {
+        formOptions.capot = 'none';
+        document.getElementById('t1ScoreInput').value = (newVal === 't1') ? 0 : 162;
+        document.getElementById('t2ScoreInput').value = (newVal === 't2') ? 0 : 162;
+    } else if ((type === 'capot' || type === 'chute') && newVal === 'none') {
+        document.getElementById('t1ScoreInput').value = '';
+        document.getElementById('t2ScoreInput').value = '';
+    }
+
+    updateOptionButtonsUI();
+    updateFinalScorePreview();
+}
+
+function updateOptionButtonsUI() {
+    const t1Label = `${state.players[0]}`;
+    const t2Label = `${state.players[1]}`;
+
+    const setStyle = (id, active, isT1, label) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerText = label;
+        if (active) {
+            el.className = isT1
+                ? 'py-2.5 rounded-xl text-xs font-bold border border-teal-700 bg-teal-700 text-white shadow-sm transition'
+                : 'py-2.5 rounded-xl text-xs font-bold border border-amber-500 bg-amber-500 text-slate-900 shadow-sm transition';
+        } else {
+            el.className = 'py-2.5 rounded-xl text-xs font-bold border border-gray-200 bg-gray-50 text-gray-600 transition';
+        }
+    };
+
+    setStyle('capotT1Btn',  formOptions.capot === 't1',  true,  t1Label);
+    setStyle('capotT2Btn',  formOptions.capot === 't2',  false, t2Label);
+    setStyle('chuteT1Btn',  formOptions.chute === 't1',  true,  t1Label);
+    setStyle('chuteT2Btn',  formOptions.chute === 't2',  false, t2Label);
+    setStyle('derT1Btn',    formOptions.der === 't1',    true,  t1Label);
+    setStyle('derT2Btn',    formOptions.der === 't2',    false, t2Label);
+    setStyle('beloteT1Btn', formOptions.belote === 't1', true,  t1Label);
+    setStyle('beloteT2Btn', formOptions.belote === 't2', false, t2Label);
 }
 
 function onScoreInput(changed) {
-    const capotToggle = document.getElementById('capotToggle');
     const t1Input = document.getElementById('t1ScoreInput');
     const t2Input = document.getElementById('t2ScoreInput');
-    let baseTotal = 162;
+    const baseTotal = 162;
+
+    formOptions.capot = 'none';
+    formOptions.chute = 'none';
+    updateOptionButtonsUI();
 
     if (changed === 't1') {
         let val = parseInt(t1Input.value);
         if (isNaN(val)) {
             t2Input.value = '';
+            updateFinalScorePreview();
             return;
         }
-        if (val > baseTotal && !capotToggle.checked) val = baseTotal;
+        if (val > baseTotal) val = baseTotal;
         t1Input.value = val;
         t2Input.value = Math.max(0, baseTotal - val);
     } else {
         let val = parseInt(t2Input.value);
         if (isNaN(val)) {
             t1Input.value = '';
+            updateFinalScorePreview();
             return;
         }
-        if (val > baseTotal && !capotToggle.checked) val = baseTotal;
+        if (val > baseTotal) val = baseTotal;
         t2Input.value = val;
         t1Input.value = Math.max(0, baseTotal - val);
     }
+    updateFinalScorePreview();
 }
 
-function onCapotToggle() {
-    const isCapot = document.getElementById('capotToggle').checked;
-    const takerIsT1 = (state.selectedTaker === 0 || state.selectedTaker === 2);
-    const belote = document.getElementById('beloteSelect').value;
+function computeFinalScores() {
+    const baseT1 = parseInt(document.getElementById('t1ScoreInput').value) || 0;
+    const baseT2 = parseInt(document.getElementById('t2ScoreInput').value) || 0;
 
-    if (isCapot) {
-        let winnerScore = 252;
-        if ((takerIsT1 && belote === 't1') || (!takerIsT1 && belote === 't2')) {
-            winnerScore = 272;
-        }
+    let t1 = baseT1;
+    let t2 = baseT2;
 
-        if (takerIsT1) {
-            document.getElementById('t1ScoreInput').value = winnerScore;
-            document.getElementById('t2ScoreInput').value = 0;
-        } else {
-            document.getElementById('t1ScoreInput').value = 0;
-            document.getElementById('t2ScoreInput').value = winnerScore;
-        }
-    } else {
-        if (takerIsT1) {
-            document.getElementById('t1ScoreInput').value = 162;
-            document.getElementById('t2ScoreInput').value = 0;
-        } else {
-            document.getElementById('t1ScoreInput').value = 0;
-            document.getElementById('t2ScoreInput').value = 162;
-        }
+    // La belote (+20) s'ajoute TOUJOURS à l'équipe qui l'a annoncée, même sur un capot adverse
+    if (formOptions.belote === 't1') t1 += 20;
+    if (formOptions.belote === 't2') t2 += 20;
+
+    // Le 10 de Der (+10) s'ajoute si sélectionné (sauf capot où il est déjà inclus dans les 252)
+    if (formOptions.capot === 'none') {
+        if (formOptions.der === 't1') t1 += 10;
+        if (formOptions.der === 't2') t2 += 10;
     }
+
+    return {
+        baseT1, baseT2, t1, t2,
+        belote: formOptions.belote,
+        der: formOptions.der,
+        isCapot: formOptions.capot !== 'none',
+        capotTeam: formOptions.capot,
+        isChute: formOptions.chute !== 'none',
+        chuteTeam: formOptions.chute
+    };
 }
 
-function onChuteToggle() {
-    const isChute = document.getElementById('chuteToggle').checked;
-    if (isChute) {
-        document.getElementById('capotToggle').checked = false;
-        const takerIsT1 = (state.selectedTaker === 0 || state.selectedTaker === 2);
-        if (takerIsT1) {
-            document.getElementById('t1ScoreInput').value = 0;
-            document.getElementById('t2ScoreInput').value = 162;
-        } else {
-            document.getElementById('t1ScoreInput').value = 162;
-            document.getElementById('t2ScoreInput').value = 0;
-        }
-    }
-}
-
-function recalculateScores() {
-    if (document.getElementById('capotToggle').checked) {
-        onCapotToggle();
-    } else {
-        onScoreInput('t1');
-    }
+function updateFinalScorePreview() {
+    const { t1, t2 } = computeFinalScores();
+    const t1El = document.getElementById('t1FinalPreview');
+    const t2El = document.getElementById('t2FinalPreview');
+    if (t1El) t1El.innerText = t1;
+    if (t2El) t2El.innerText = t2;
 }
 
 function saveRound(e) {
     e.preventDefault();
 
-    let t1 = parseInt(document.getElementById('t1ScoreInput').value) || 0;
-    let t2 = parseInt(document.getElementById('t2ScoreInput').value) || 0;
-    const belote = document.getElementById('beloteSelect').value;
-    const isCapot = document.getElementById('capotToggle').checked;
-
-    if (!isCapot) {
-        if (belote === 't1') t1 += 20;
-        if (belote === 't2') t2 += 20;
-    }
-
+    const s = computeFinalScores();
     const roundData = {
-        t1Score: t1,
-        t2Score: t2,
+        baseT1: s.baseT1,
+        baseT2: s.baseT2,
+        t1Score: s.t1,
+        t2Score: s.t2,
         trump: state.selectedTrump,
         takerIndex: state.selectedTaker,
-        belote: belote,
-        der: document.getElementById('derSelect').value,
-        isChute: document.getElementById('chuteToggle').checked,
-        isCapot: isCapot
+        belote: s.belote,
+        der: s.der,
+        isChute: s.isChute,
+        chuteTeam: s.chuteTeam,
+        isCapot: s.isCapot,
+        capotTeam: s.capotTeam,
+        isPassed: false
     };
 
     if (state.editingRoundIndex !== null) {
         state.rounds[state.editingRoundIndex] = roundData;
+        state.victoryShown = false;
     } else {
         state.rounds.push(roundData);
         state.dealerIndex = (state.dealerIndex + 1) % 4;
@@ -323,6 +461,7 @@ function saveRound(e) {
 function deleteCurrentRound() {
     if (state.editingRoundIndex !== null && confirm("Supprimer ce tour ?")) {
         state.rounds.splice(state.editingRoundIndex, 1);
+        state.victoryShown = false;
         saveState();
         updateUI();
         closeAddModal();
@@ -376,7 +515,6 @@ let sessionSuits = null;
 let currentScannerTrump = 'H';
 let videoStream = null;
 let currentPhotoCanvas = null;
-// Résultat de la dernière analyse (rang/enseigne + polygone), indépendant de l'atout
 let lastScan = { canvas: null, cards: [] };
 
 function pointsForCard(card) {
@@ -386,7 +524,6 @@ function pointsForCard(card) {
     return isTrump ? values[0] : values[1];
 }
 
-// Recalcule les points avec l'atout courant et redessine, SANS relancer l'analyse
 function refreshScanDisplay() {
     const canvas = lastScan.canvas;
     if (!canvas) return;
@@ -401,6 +538,7 @@ async function openScannerModal() {
     const video = document.getElementById('cameraFeed');
     const overlay = document.getElementById('detectionsOverlay');
     const downloadBtn = document.getElementById('downloadPicBtn');
+    const applyContainer = document.getElementById('applyScanContainer');
     
     if (video) video.classList.remove('hidden');
     if (overlay) {
@@ -408,11 +546,11 @@ async function openScannerModal() {
         overlay.innerHTML = '';
     }
     if (downloadBtn) downloadBtn.classList.add('hidden');
+    if (applyContainer) applyContainer.classList.add('hidden');
     
     document.getElementById('scannerModal').classList.remove('hidden');
     document.getElementById('detectedCount').innerText = '0';
     document.getElementById('detectedPoints').innerText = '0';
-    document.getElementById('applyScanBtn').classList.add('hidden');
     document.getElementById('scanTriggerBtn').classList.remove('hidden');
     lastScan = { canvas: null, cards: [] };
     selectScannerTrump('H');
@@ -454,9 +592,6 @@ function selectScannerTrump(suit) {
     refreshScanDisplay();
 }
 
-// --------------------------------------------------
-// CHARGEMENT DES 3 SESSIONS ONNX WEB
-// --------------------------------------------------
 function waitForOpenCv() {
     return new Promise((resolve, reject) => {
         const start = Date.now();
@@ -476,9 +611,6 @@ async function initOnnxSessions() {
     if (!sessionSuits) sessionSuits = await ort.InferenceSession.create('./model/model_suits.onnx');
 }
 
-// --------------------------------------------------
-// IMPORTATION FICHIER & TÉLÉCHARGEMENT PHOTO DE TEST
-// --------------------------------------------------
 function handleFileSelect(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -522,9 +654,6 @@ function downloadCapturedPhoto() {
     link.click();
 }
 
-// --------------------------------------------------
-// CAPTURE CAMÉRA ET DÉROULEMENT PIPELINE
-// --------------------------------------------------
 async function runYoloDetection() {
     const video = document.getElementById('cameraFeed');
     if (!video || !video.videoWidth) {
@@ -553,10 +682,9 @@ async function runYoloDetection() {
 
 async function processCanvasImage(photoCanvas) {
     const scanBtn = document.getElementById('scanTriggerBtn');
-    const applyBtn = document.getElementById('applyScanBtn');
+    const applyContainer = document.getElementById('applyScanContainer');
     const overlay = document.getElementById('detectionsOverlay');
 
-    // 🧹 RESET STRICT : Réinitialise l'affichage et les compteurs pour effacer l'ancien scan
     lastScan = { canvas: photoCanvas, cards: [] };
     if (overlay) {
         overlay.innerHTML = '';
@@ -564,6 +692,7 @@ async function processCanvasImage(photoCanvas) {
     }
     document.getElementById('detectedCount').innerText = '0';
     document.getElementById('detectedPoints').innerText = '0';
+    if (applyContainer) applyContainer.classList.add('hidden');
 
     if (scanBtn) {
         scanBtn.innerText = "Analyse en cours...";
@@ -573,13 +702,10 @@ async function processCanvasImage(photoCanvas) {
     try {
         await initOnnxSessions();
 
-        // 1. Inférence Phase 1 (YOLO-OBB)
         const rawBoxes = await runYoloObbInference(photoCanvas);
         const filteredBoxes = applyRotatedNMS(rawBoxes, 0.30);
 
-        // 2. Inférence Phase 2 (Redressement & Micro-CNNs) — identique au script Python (OpenCV.js)
         const candidates = [];
-
         const photoMat = cv.imread(photoCanvas);
         try {
             for (const box of filteredBoxes) {
@@ -598,7 +724,6 @@ async function processCanvasImage(photoCanvas) {
                     pts: box.pts,
                     rankName,
                     suitName,
-                    // confiance globale = YOLO x rang x enseigne
                     score: box.conf * rankPred.conf * suitPred.conf
                 });
             }
@@ -606,7 +731,6 @@ async function processCanvasImage(photoCanvas) {
             photoMat.delete();
         }
 
-        // Une même carte ne peut exister qu'une fois dans un pli : on garde la plus confiante
         const bestByCard = new Map();
         for (const c of candidates) {
             const prev = bestByCard.get(c.key);
@@ -614,12 +738,11 @@ async function processCanvasImage(photoCanvas) {
         }
         const detections = [...bestByCard.values()];
 
-        // On mémorise l'analyse : un changement d'atout ne relance pas l'inférence
         lastScan = { canvas: photoCanvas, cards: detections };
         refreshScanDisplay();
 
         if (scanBtn) scanBtn.classList.add('hidden');
-        if (applyBtn) applyBtn.classList.remove('hidden');
+        if (applyContainer) applyContainer.classList.remove('hidden');
 
     } catch (e) {
         console.error("Pipeline Error:", e);
@@ -631,9 +754,7 @@ async function processCanvasImage(photoCanvas) {
         }
     }
 }
-// --------------------------------------------------
-// DESSIN DES CONTOURS ET VISUEL SUR LA PHOTO RÉELLE
-// --------------------------------------------------
+
 const SUIT_SYMBOLS = { 'coeur': '♥', 'carreau': '♦', 'pique': '♠', 'trefle': '♣' };
 const SUIT_IS_RED = { 'coeur': true, 'carreau': true, 'pique': false, 'trefle': false };
 const TRUMP_SYMBOLS = { H: '♥', D: '♦', S: '♠', C: '♣' };
@@ -662,7 +783,6 @@ function drawDetectionsOnCanvas(sourceCanvas, detections = []) {
         return { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
     };
 
-    // 1. Contours des cartes détectées
     detections.forEach(det => {
         ctx.beginPath();
         det.pts.forEach((p, k) => k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
@@ -674,7 +794,6 @@ function drawDetectionsOnCanvas(sourceCanvas, detections = []) {
         ctx.fill();
     });
 
-    // 2. Étiquette courte (ex. "V♣") près de chaque carte, sans chevauchement
     const labelFont = Math.max(18, Math.floor(W / 26));
     const gap = Math.max(4, Math.floor(labelFont * 0.25));
     const padX = Math.floor(labelFont * 0.3), padY = Math.floor(labelFont * 0.2);
@@ -713,7 +832,6 @@ function drawDetectionsOnCanvas(sourceCanvas, detections = []) {
         box.y = Math.min(Math.max(box.y, 0), H - lh);
         placed.push(box);
 
-        // Trait de liaison si l'étiquette a dû être décalée
         if (pickIdx > 1) {
             ctx.beginPath();
             ctx.moveTo(box.x + w / 2, box.y + lh / 2);
@@ -736,7 +854,6 @@ function drawDetectionsOnCanvas(sourceCanvas, detections = []) {
         ctx.fillText(sym, box.x + padX + rw, box.y + lh / 2 + 1);
     });
 
-    // 3. Bandeau des points en bas de la photo
     if (detections.length > 0) {
         const bandFont = Math.max(16, Math.floor(W / 30));
         const pad = Math.floor(bandFont * 0.6);
@@ -807,9 +924,6 @@ function drawDetectionsOnCanvas(sourceCanvas, detections = []) {
     overlay.appendChild(displayCanvas);
 }
 
-// --------------------------------------------------
-// INFÉRENCE YOLO11-OBB ONNX WEB
-// --------------------------------------------------
 async function runYoloObbInference(sourceCanvas) {
     const inputCanvas = document.createElement('canvas');
     inputCanvas.width = 640;
@@ -871,7 +985,6 @@ function getObbCorners(cx, cy, w, h, angle) {
     }));
 }
 
-// Aire d'un polygone (formule du lacet)
 function polyArea(poly) {
     let a = 0;
     for (let i = 0; i < poly.length; i++) {
@@ -881,9 +994,7 @@ function polyArea(poly) {
     return a / 2;
 }
 
-// Intersection de deux polygones convexes (Sutherland–Hodgman)
 function clipConvex(subject, clip) {
-    // on force un sens anti-horaire pour le polygone de découpe
     const c = polyArea(clip) < 0 ? [...clip].reverse() : clip;
     let output = subject;
     for (let i = 0; i < c.length; i++) {
@@ -932,12 +1043,9 @@ function applyRotatedNMS(boxes, iouThreshold = 0.30) {
     return result;
 }
 
-// --------------------------------------------------
-// REDRESSEMENT PERSPECTIVE (port exact de extract_and_warp_corner)
-// --------------------------------------------------
 function orderPoints(pts) {
     const s = pts.map(p => p.x + p.y);
-    const d = pts.map(p => p.y - p.x);            // np.diff(axis=1)
+    const d = pts.map(p => p.y - p.x);
     return {
         tl: pts[s.indexOf(Math.min(...s))],
         br: pts[s.indexOf(Math.max(...s))],
@@ -964,12 +1072,9 @@ function warpCornerCv(srcMat, pts, outW = 120, outH = 180) {
     cv.warpPerspective(srcMat, out, M, new cv.Size(outW, outH),
         cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar());
     src.delete(); dst.delete(); M.delete();
-    return out;                                    // RGBA, outW x outH
+    return out;
 }
 
-// --------------------------------------------------
-// SÉPARATION RANG / ENSEIGNE (port exact de split_components)
-// --------------------------------------------------
 function splitComponentsCv(crop) {
     const h = crop.rows, w = crop.cols;
     const gray = new cv.Mat(), bw = new cv.Mat(), inv = new cv.Mat();
@@ -1029,7 +1134,6 @@ function splitComponentsCv(crop) {
         suitMat = crop.roi(new cv.Rect(0, sy1, w, sy2 - sy1)).clone();
     }
 
-    // cv2.resize INTER_LINEAR vers 90x120 (comme predict_onnx), puis conversion en canvas
     const toCanvas = m => {
         const r = new cv.Mat();
         cv.resize(m, r, new cv.Size(90, 120), 0, 0, cv.INTER_LINEAR);
@@ -1044,9 +1148,6 @@ function splitComponentsCv(crop) {
     return result;
 }
 
-// --------------------------------------------------
-// INFÉRENCE MICRO-CNNS (CORRECTIF TENSEUR ALIGNÉ PYTHON)
-// --------------------------------------------------
 async function predictMicroCNN(session, inputCanvas, isRank = true) {
     const targetW = 90;
     const targetH = 120;
@@ -1055,11 +1156,10 @@ async function predictMicroCNN(session, inputCanvas, isRank = true) {
     prepCanvas.width = targetW;
     prepCanvas.height = targetH;
     const pCtx = prepCanvas.getContext('2d');
-    pCtx.drawImage(inputCanvas, 0, 0);   // déjà en 90x120 (resize OpenCV)
+    pCtx.drawImage(inputCanvas, 0, 0);
 
     const imgData = pCtx.getImageData(0, 0, targetW, targetH).data;
     
-    // Matrice Tenseur NCHW : [1, 3, 120, 90]
     const floatData = new Float32Array(3 * targetH * targetW);
     const channelSize = targetH * targetW;
 
@@ -1077,13 +1177,13 @@ async function predictMicroCNN(session, inputCanvas, isRank = true) {
 
             if (isRank) {
                 const val = (r - 0.5) / 0.5;
-                floatData[pixelIdx] = val;                   // R
-                floatData[channelSize + pixelIdx] = val;     // G
-                floatData[2 * channelSize + pixelIdx] = val; // B
+                floatData[pixelIdx] = val;
+                floatData[channelSize + pixelIdx] = val;
+                floatData[2 * channelSize + pixelIdx] = val;
             } else {
-                floatData[pixelIdx] = (r - mean[0]) / std[0];                   // R
-                floatData[channelSize + pixelIdx] = (g - mean[1]) / std[1];     // G
-                floatData[2 * channelSize + pixelIdx] = (b - mean[2]) / std[2]; // B
+                floatData[pixelIdx] = (r - mean[0]) / std[0];
+                floatData[channelSize + pixelIdx] = (g - mean[1]) / std[1];
+                floatData[2 * channelSize + pixelIdx] = (b - mean[2]) / std[2];
             }
         }
     }
@@ -1100,16 +1200,20 @@ async function predictMicroCNN(session, inputCanvas, isRank = true) {
             maxIdx = i;
         }
     }
-    // softmax : la proba du max vaut 1 / somme(exp(logit - max))
     let sumExp = 0;
     for (let i = 0; i < logits.length; i++) sumExp += Math.exp(logits[i] - maxVal);
     return { idx: maxIdx, conf: 1 / sumExp };
 }
 
-function applyScanToScore() {
+function applyScanToScore(team = 't1') {
     closeScannerModal();
     openAddModal();
     const pts = parseInt(document.getElementById('detectedPoints').innerText) || 0;
-    document.getElementById('t1ScoreInput').value = pts;
-    onScoreInput('t1');
+    if (team === 't2') {
+        document.getElementById('t2ScoreInput').value = pts;
+        onScoreInput('t2');
+    } else {
+        document.getElementById('t1ScoreInput').value = pts;
+        onScoreInput('t1');
+    }
 }
